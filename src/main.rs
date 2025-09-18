@@ -1,0 +1,269 @@
+use std::collections::HashMap;
+use std::env;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use dirs::home_dir;
+use regex::Regex;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = env::args().collect();
+    if args.len() != 2 {
+        eprintln!("Usage: {} <wallpaper_path>", args[0]);
+        std::process::exit(1);
+    }
+    let wallpaper_path = &args[1];
+
+    // swww set wallpaper
+    Command::new("swww")
+        .arg("img")
+        .arg(wallpaper_path)
+        .arg("--transition-type")
+        .arg("wipe")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+
+    // wal color gen
+    Command::new("wal")
+        .arg("-i")
+        .arg(wallpaper_path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+
+    // load colors from wal for kitty/alacritty
+    let kitty_colors_path = home_dir()
+        .expect("Cannot find home directory")
+        .join(".cache/wal/colors-kitty.conf");
+
+    let file = File::open(&kitty_colors_path)?;
+    let reader = BufReader::new(file);
+    let re = Regex::new(r"^(foreground|background|cursor|color\d+)\s+(#[a-fA-F0-9]{6})")?;
+    let mut colors: HashMap<String, String> = HashMap::new();
+    for line in reader.lines() {
+        if let Ok(line) = line {
+            if let Some(caps) = re.captures(&line) {
+                colors.insert(caps[1].to_string(), caps[2].to_string());
+            }
+        }
+    }
+
+    // update Alacritty
+    let alacritty_path = home_dir()
+        .expect("Cannot find home directory")
+        .join(".config/alacritty/alacritty.toml");
+    let original = fs::read_to_string(&alacritty_path)?;
+    let mut filtered: Vec<&str> = Vec::new();
+    let mut skip = false;
+    for line in original.lines() {
+        if line.trim().starts_with("[colors") {
+            skip = true;
+        } else if skip && line.trim().starts_with("[") {
+            skip = false;
+            filtered.push(line);
+        } else if !skip {
+            filtered.push(line);
+        }
+    }
+
+    let toml_colors = format!(
+        r#"[colors.primary]
+background = "{}"
+foreground = "{}"
+
+[colors.normal]
+black = "{}"
+red = "{}"
+green = "{}"
+yellow = "{}"
+blue = "{}"
+magenta = "{}"
+cyan = "{}"
+white = "{}"
+
+[colors.bright]
+black = "{}"
+red = "{}"
+green = "{}"
+yellow = "{}"
+blue = "{}"
+magenta = "{}"
+cyan = "{}"
+white = "{}"
+"#,
+        colors["background"],
+        colors["foreground"],
+        colors["color0"],
+        colors["color1"],
+        colors["color2"],
+        colors["color3"],
+        colors["color4"],
+        colors["color5"],
+        colors["color6"],
+        colors["color7"],
+        colors["color8"],
+        colors["color9"],
+        colors["color10"],
+        colors["color11"],
+        colors["color12"],
+        colors["color13"],
+        colors["color14"],
+        colors["color15"]
+    );
+
+    let new_content = format!("{}\n{}", filtered.join("\n"), toml_colors);
+    fs::write(&alacritty_path, new_content)?;
+    println!("Alacritty config updated");
+
+    // hyprland config update
+    let hyprland_path = home_dir()
+        .expect("Cannot find home directory")
+        .join(".config/hypr/hyprland.conf");
+
+    let mut lines = fs::read_to_string(&hyprland_path)?
+        .lines()
+        .map(|s| s.to_string())
+        .collect::<Vec<_>>();
+    let mut new_lines = Vec::new();
+    let fg_no_hash = &colors["foreground"][1..];
+    let mut i = 0;
+
+    while i < lines.len() {
+        let line = &lines[i];
+        if line.contains("Theseus") {
+            new_lines.push(line.clone());
+            i += 1;
+            if i < lines.len() && lines[i].contains("exec-once") && lines[i].contains("~/World/Line/thematics/target/release/thematics") {
+                new_lines.push(format!("exec-once = ~/World/Line/thematics/target/release/thematics {}", wallpaper_path));
+                i += 1;
+            }
+            continue;
+        }
+        if line.contains("Achilles") {
+            new_lines.push(line.clone());
+            i += 1;
+            if i < lines.len() {
+                new_lines.push(format!(" col.active_border = rgba({}99)", fg_no_hash));
+            }
+            i += 1;
+            if i < lines.len() {
+                new_lines.push(format!(" col.inactive_border = rgba({}11)", fg_no_hash));
+            }
+        } else if line.contains("Hector") {
+            new_lines.push(line.clone());
+            i += 1;
+            if i < lines.len() {
+                new_lines.push(format!(" color = rgba({}99)", fg_no_hash));
+            }
+        } else {
+            new_lines.push(line.clone());
+        }
+        i += 1;
+    }
+
+    fs::write(&hyprland_path, new_lines.join("\n"))?;
+    println!("Hyprland config updated");
+
+    let hyprlock_path = home_dir()
+        .expect("Cannot find home directory")
+        .join(".config/hypr/hyprlock.conf");
+
+    let mut lock_lines: Vec<String> = fs::read_to_string(&hyprlock_path)?
+        .lines()
+        .map(|s| s.to_string())
+        .collect();
+
+    let mut j = 0;
+    while j < lock_lines.len() {
+        if lock_lines[j].contains("Jason") {
+            if j + 1 < lock_lines.len() {
+                lock_lines[j + 1] = format!(" path = {}", wallpaper_path);
+            }
+            break;
+        }
+        j += 1;
+    }
+
+    fs::write(&hyprlock_path, lock_lines.join("\n"))?;
+    println!("Hyprlock config updated with new wallpaper");
+
+    // rofi
+    let rofi_theme_path = PathBuf::from("/home/saturn/.config/rofi/theme.rasi");
+    let lines = fs::read_to_string(&rofi_theme_path)?;
+    let lines: Vec<String> = lines.lines().map(|s| s.to_string()).collect();
+
+    let mut start = None;
+    let mut end = None;
+    for (i, line) in lines.iter().enumerate() {
+        if line.contains("Ajax") {
+            start = Some(i);
+        } else if line.contains("Tecmessa") {
+            end = Some(i);
+            break;
+        }
+    }
+
+    if let (Some(start), Some(end)) = (start, end) {
+        let mut updated: Vec<String> = Vec::new();
+        updated.push("configuration {".to_string());
+        updated.push(" show-icons: true;".to_string());
+        updated.push(" display-drun: \"\";".to_string());
+        updated.push(" disable-history: false;".to_string());
+        updated.push("}".to_string());
+        updated.push("".to_string());
+        updated.push("* {".to_string());
+        updated.push(lines[start].clone());
+        updated.push(format!(" wal-bgd: {}99;", colors["background"]));
+        updated.push(format!(" wal-cur: {}99;", colors["cursor"]));
+        updated.push(format!(" wal-fgd: {};", colors["foreground"]));
+        updated.push(format!(" wal-cmt: {};", colors["color8"]));
+        updated.push(format!(" wal-cya: {};", colors["color6"]));
+        updated.push(format!(" wal-grn: {};", colors["color2"]));
+        updated.push(format!(" wal-ora: {};", colors["color9"]));
+        updated.push(format!(" wal-pnk: {};", colors["color13"]));
+        updated.push(format!(" wal-pur: {}CC;", colors["color5"]));
+        updated.push(format!(" wal-red: {};", colors["color1"]));
+        updated.push(format!(" wal-yel: {};", colors["color3"]));
+        updated.extend_from_slice(&lines[end..]);
+        fs::write(rofi_theme_path, updated.join("\n"))?;
+        println!("Rofi theme updated");
+    } else {
+        println!("Could not find both Ajax and Tecmessa markers in Rofi theme.");
+    }
+
+    // reloads
+    Command::new("hyprctl")
+        .arg("reload")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    println!("Hyprland reloaded");
+
+    Command::new("pkill")
+        .arg("waybar")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    Command::new("waybar")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    println!("Waybar restarted");
+
+    Command::new("pkill")
+        .arg("-f")
+        .arg("nwg-dock-hyprland")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    Command::new("nwg-dock-hyprland")
+        .args(["-i", "20", "-f", "-mb", "5", "-mr", "6", "-ml", "6", "-x", "-d", "-a", "start"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    println!("nwg-dock-hyprland restarted");
+
+    Ok(())
+}
