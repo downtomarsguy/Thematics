@@ -1,11 +1,11 @@
+use dirs::home_dir;
+use regex::Regex;
 use std::collections::HashMap;
 use std::env;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use dirs::home_dir;
-use regex::Regex;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = env::args().collect();
@@ -135,8 +135,14 @@ white = "{}"
         if line.contains("Theseus") {
             new_lines.push(line.clone());
             i += 1;
-            if i < lines.len() && lines[i].contains("exec-once") && lines[i].contains("~/World/Line/thematics/target/release/thematics") {
-                new_lines.push(format!("exec-once = ~/World/Line/thematics/target/release/thematics {}", wallpaper_path));
+            if i < lines.len()
+                && lines[i].contains("exec-once")
+                && lines[i].contains("~/World/Line/thematics/target/release/thematics")
+            {
+                new_lines.push(format!(
+                    "exec-once = ~/World/Line/thematics/target/release/thematics {}",
+                    wallpaper_path
+                ));
                 i += 1;
             }
             continue;
@@ -190,7 +196,7 @@ white = "{}"
     println!("Hyprlock config updated with new wallpaper");
 
     // rofi
-    let rofi_theme_path = PathBuf::from("/home/saturn/.config/rofi/theme.rasi");
+    let rofi_theme_path = PathBuf::from("/home/jupiter/.config/rofi/theme.rasi");
     let lines = fs::read_to_string(&rofi_theme_path)?;
     let lines: Vec<String> = lines.lines().map(|s| s.to_string()).collect();
 
@@ -233,8 +239,32 @@ white = "{}"
         println!("Could not find both Ajax and Tecmessa markers in Rofi theme.");
     }
 
+    // highbar
+    let highbar_theme_path =
+        PathBuf::from("/home/jupiter/World/Line/HighBar/styles/themes/colors.scss");
+
+    let fg = &colors["foreground"];
+    let accent = &colors["color2"];
+    let bg = &colors["background"];
+
+    let highbar_theme = format!(
+        r#"
+    $bg-alpha2: 0.75;
+    $fg-main: {};
+    $fg-primary: rgba($fg-main, $bg-alpha2);
+    $accent-hover: {};
+    $bg-solid: {};
+    $bg-alpha: 0.3;
+    $bg-base: rgba($bg-solid, $bg-alpha);
+    "#,
+        fg, accent, bg
+    );
+
+    fs::write(&highbar_theme_path, highbar_theme)?;
+    println!("HighBar colors.css updated");
+
     // reloads
-    Command::new("hyprctl")
+    /*Command::new("hyprctl")
         .arg("reload")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -251,8 +281,9 @@ white = "{}"
         .stderr(Stdio::null())
         .spawn()?;
     println!("Waybar restarted");
+    */
 
-    Command::new("pkill")
+    /*Command::new("pkill")
         .arg("-f")
         .arg("nwg-dock-hyprland")
         .stdout(Stdio::null())
@@ -264,6 +295,22 @@ white = "{}"
         .stderr(Stdio::null())
         .spawn()?;
     println!("nwg-dock-hyprland restarted");
+    */
+
+    Command::new("ags")
+        .arg("quit")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+
+    Command::new("ags")
+        .arg("run")
+        .arg("/home/jupiter/World/Line/HighBar/app.ts")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+
+    println!("HighBar restarted");
 
     Ok(())
 }
