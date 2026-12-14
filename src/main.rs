@@ -15,8 +15,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let wallpaper_path = &args[1];
 
-    // swww set wallpaper
-    Command::new("swww")
+    // awww set wallpaper
+    Command::new("awww")
         .arg("img")
         .arg(wallpaper_path)
         .arg("--transition-type")
@@ -117,83 +117,96 @@ white = "{}"
     fs::write(&alacritty_path, new_content)?;
     println!("Alacritty config updated");
 
-    // hyprland config update
+    // Hyprland Lua config update
     let hyprland_path = home_dir()
-        .expect("Cannot find home directory")
-        .join(".config/hypr/hyprland.conf");
+    .expect("Cannot find home directory")
+    .join(".config/hypr/hyprland.lua");
 
-    let mut lines = fs::read_to_string(&hyprland_path)?
-        .lines()
-        .map(|s| s.to_string())
-        .collect::<Vec<_>>();
-    let mut new_lines = Vec::new();
+    let original = fs::read_to_string(&hyprland_path)?;
+
     let fg_no_hash = &colors["foreground"][1..];
+
+    let mut lines: Vec<String> = original
+    .lines()
+    .map(|s| s.to_string())
+    .collect();
+
+    let mut new_lines = Vec::new();
     let mut i = 0;
 
     while i < lines.len() {
         let line = &lines[i];
-        if line.contains("Theseus") {
+
+        // Update Thematics wallpaper
+        if line.contains("-- Theseus") {
             new_lines.push(line.clone());
             i += 1;
+
             if i < lines.len()
-                && lines[i].contains("exec-once")
-                && lines[i].contains("~/World/Line/thematics/target/release/thematics")
-            {
+                && lines[i].contains("thematics")
+                && lines[i].contains("exec_cmd")
+                {
+                    new_lines.push(format!(
+                        "hl.exec_cmd(\"~/World/Line/thematics/target/release/thematics {}\")",
+                                           wallpaper_path
+                    ));
+                    i += 1;
+                }
+
+                continue;
+        }
+
+        // Update active and inactive borders (Achilles)
+        if line.contains("-- Achilles") {
+            new_lines.push(line.clone());
+            i += 1;
+
+            if i < lines.len()
+                && lines[i].contains("active_border")
+                {
+                    new_lines.push(format!(
+                        "            active_border = \"rgba({}99)\",",
+                                           fg_no_hash
+                    ));
+                    i += 1;
+                }
+
+                if i < lines.len()
+                    && lines[i].contains("inactive_border")
+                    {
+                        new_lines.push(format!(
+                            "            inactive_border = \"rgba({}11)\",",
+                                               fg_no_hash
+                        ));
+                        i += 1;
+                    }
+
+                    continue;
+        }
+
+        // Update shadow color (Hector)
+        if line.contains("-- Hector") {
+            new_lines.push(line.clone());
+            i += 1;
+
+            if i < lines.len() && lines[i].contains("color") {
                 new_lines.push(format!(
-                    "exec-once = ~/World/Line/thematics/target/release/thematics {}",
-                    wallpaper_path
+                    "            color = \"rgba({}99)\",",
+                                       fg_no_hash
                 ));
                 i += 1;
             }
+
             continue;
         }
-        if line.contains("Achilles") {
-            new_lines.push(line.clone());
-            i += 1;
-            if i < lines.len() {
-                new_lines.push(format!(" col.active_border = rgba({}99)", fg_no_hash));
-            }
-            i += 1;
-            if i < lines.len() {
-                new_lines.push(format!(" col.inactive_border = rgba({}11)", fg_no_hash));
-            }
-        } else if line.contains("Hector") {
-            new_lines.push(line.clone());
-            i += 1;
-            if i < lines.len() {
-                new_lines.push(format!(" color = rgba({}99)", fg_no_hash));
-            }
-        } else {
-            new_lines.push(line.clone());
-        }
+
+        new_lines.push(line.clone());
         i += 1;
     }
 
     fs::write(&hyprland_path, new_lines.join("\n"))?;
-    println!("Hyprland config updated");
 
-    let hyprlock_path = home_dir()
-        .expect("Cannot find home directory")
-        .join(".config/hypr/hyprlock.conf");
-
-    let mut lock_lines: Vec<String> = fs::read_to_string(&hyprlock_path)?
-        .lines()
-        .map(|s| s.to_string())
-        .collect();
-
-    let mut j = 0;
-    while j < lock_lines.len() {
-        if lock_lines[j].contains("Jason") {
-            if j + 1 < lock_lines.len() {
-                lock_lines[j + 1] = format!(" path = {}", wallpaper_path);
-            }
-            break;
-        }
-        j += 1;
-    }
-
-    fs::write(&hyprlock_path, lock_lines.join("\n"))?;
-    println!("Hyprlock config updated with new wallpaper");
+    println!("Hyprland Lua config updated");
 
     // rofi
     let rofi_theme_path = PathBuf::from("/home/jupiter/.config/rofi/theme.rasi");
